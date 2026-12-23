@@ -4,7 +4,9 @@
 
 Keeps a Mac awake, and its screen on, when you want it to. It lives in the menu bar as a small MacBook with a face: eyes open when it is on, closed when it is off.
 
-- **Keep awake** until you turn it off, or for a set time. Right-click the icon to switch at once.
+<p align="center"><img src="docs/panel.png" width="300" alt="The panel: 30 minutes left, buttons for how long to stay awake, and three switches"></p>
+
+- **Keep awake** for a set time, with a live countdown, or until you stop it. The time left also shows in the menu bar. Right-click the icon to switch at once.
 - **While Claude or Codex is working**: stays awake by itself and stops after 10 quiet minutes (adjustable).
 - **Dark screen, stay unlocked**: the screen goes black but the Mac does not lock, for working on it from another device. Press the brightness-up key to end it.
 - **While a chosen app is open.**
@@ -48,7 +50,8 @@ Awake needs no special permission, has no server and never goes online. To see w
 | File | What it does |
 |---|---|
 | `Core.swift` | Decides when to stay awake, and holds a standard macOS power assertion while it should |
-| `main.swift` | Menu bar, menu and the commands above |
+| `Panel.swift` | The panel that opens from the menu bar |
+| `main.swift` | The menu bar icon and the commands above |
 | `SettingsView.swift` | The settings window |
 | `Glyph.swift` | Draws the MacBook face for the menu bar and the app icon |
 | `SelfTest.swift` | Tests; they never change the real screen brightness |

@@ -8,6 +8,7 @@ struct Settings: Codable, Equatable {
     var screenToo = true            // false: the Mac stays awake but the screen may turn off
     var whileAI = true
     var aiWait = 10.0               // minutes without activity before Claude or Codex counts as finished
+    var showTime = true             // time left beside the menu bar icon
     var batteryFloor = 20.0         // percent; 0 = no limit
     var onlyOnPower = false
     var apps: [WatchedApp] = []
@@ -19,6 +20,7 @@ struct Settings: Codable, Equatable {
         screenToo = try c.decodeIfPresent(Bool.self, forKey: .screenToo) ?? screenToo
         whileAI = try c.decodeIfPresent(Bool.self, forKey: .whileAI) ?? whileAI
         aiWait = try c.decodeIfPresent(Double.self, forKey: .aiWait) ?? aiWait
+        showTime = try c.decodeIfPresent(Bool.self, forKey: .showTime) ?? showTime
         batteryFloor = try c.decodeIfPresent(Double.self, forKey: .batteryFloor) ?? batteryFloor
         onlyOnPower = try c.decodeIfPresent(Bool.self, forKey: .onlyOnPower) ?? onlyOnPower
         apps = try c.decodeIfPresent([WatchedApp].self, forKey: .apps) ?? apps
@@ -42,6 +44,7 @@ struct Situation {
 
 struct Decision: Equatable {
     var reasons: [String] = []
+    var auto: [String] = []         // the reasons that come and go by themselves
     var paused: String?
     var awake: Bool { !reasons.isEmpty && paused == nil }
 }
@@ -56,9 +59,10 @@ func decide(_ x: Situation, _ s: Settings) -> Decision {
     if s.whileAI, let last = x.lastAI {
         let quiet = x.now.timeIntervalSince(last) / 60
         // One long command can keep Claude busy without a sign of life, so its own "busy" flag stretches the wait to an hour.
-        if quiet < s.aiWait || (x.aiHolding && quiet < 60) { d.reasons.append("Claude or Codex is working") }
+        if quiet < s.aiWait || (x.aiHolding && quiet < 60) { d.auto.append("Claude or Codex is working") }
     }
-    if let a = x.openApp { d.reasons.append("\(a) is open") }
+    if let a = x.openApp { d.auto.append("\(a) is open") }
+    d.reasons += d.auto
     if x.onBattery, !d.reasons.isEmpty {
         if s.onlyOnPower { d.paused = "Paused: not plugged in" }
         else if x.percent <= s.batteryFloor { d.paused = "Paused: battery at \(Int(x.percent))%" }
@@ -171,6 +175,8 @@ final class Keeper: ObservableObject {
     @Published private(set) var manual = Manual.off
     @Published private(set) var decision = Decision()
     @Published private(set) var dark = false
+    @Published private(set) var chosen: Double?      // the length picked, while it runs unchanged
+    var ticked: () -> Void = {}
     var holdsScreen: Bool { hold.screen == true }
     private let hold = PowerHold(), ai = AIWatcher()
     private var before: Float?
@@ -201,7 +207,7 @@ final class Keeper: ObservableObject {
     }
 
     func set(_ m: Manual) {
-        manual = m
+        manual = m; chosen = nil
         darkAgainUntil = nil
         endTimer?.invalidate(); endTimer = nil
         if case .until(let t) = m {
@@ -210,7 +216,15 @@ final class Keeper: ObservableObject {
         }
         update()
     }
-    func keep(minutes: Double) { set(.until(Date().addingTimeInterval(minutes * 60))) }
+    func keep(minutes: Double) { set(.until(Date().addingTimeInterval(minutes * 60))); chosen = minutes }
+    func extend(minutes: Double) { if case .until(let t) = manual { set(.until(t.addingTimeInterval(minutes * 60))) } }
+    var face: Glyph.Face { dark ? .dark : decision.awake ? .awake : .asleep }
+    /// Time left for the menu bar, such as "29m" or "1h 05m".
+    static func short(_ seconds: TimeInterval) -> String {
+        let m = Int((max(0, seconds) / 60).rounded(.up))
+        return m < 60 ? "\(m)m" : "\(m / 60)h \(String(format: "%02d", m % 60))m"
+    }
+    var timeLeft: String? { if case .until(let t) = manual, decision.awake, t > Date() { return Self.short(t.timeIntervalSinceNow) }; return nil }
     func toggle() { if dark { leaveDark() } else { set(manual == .off ? .forever : .off) } }
 
     /// Screen black but on, so the Mac stays unlocked for remote work.
@@ -266,6 +280,7 @@ final class Keeper: ObservableObject {
         if d != decision { decision = d }
         if dark && !d.awake { dark = false; lightUp(); manual = .off }     // never leave a black screen behind
         writeStatus()
+        ticked()
     }
     func quit() { if dark { leaveDark() }; hold.release(); try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent("status.txt")) }
 

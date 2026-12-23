@@ -5,18 +5,20 @@ import ServiceManagement
 
 let commandName = Notification.Name("local.awake.command")
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     let keeper = Keeper()
     private var item: NSStatusItem!
+    private let popover = NSPopover()
     private var window: NSWindow?
     private var bag: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self; item.button?.action = #selector(clicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         keeper.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.redraw() }.store(in: &bag)
         DistributedNotificationCenter.default().addObserver(forName: commandName, object: nil, queue: .main) { [weak self] n in self?.command(n.object as? String ?? "") }
+        keeper.ticked = { [weak self] in self?.redraw() }
         keeper.start(); redraw()
     }
     func applicationWillTerminate(_ n: Notification) { keeper.quit() }
@@ -24,7 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func redraw() {
         let on = keeper.decision.awake
-        item.button?.image = Glyph.menuImage(keeper.dark ? .dark : on ? .awake : .asleep)
+        item.button?.image = Glyph.menuImage(keeper.face)
+        let time = keeper.settings.showTime ? keeper.timeLeft : nil
+        item.button?.title = time.map { " " + $0 } ?? ""
+        item.button?.imagePosition = time == nil ? .imageOnly : .imageLeading
+        item.button?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         item.button?.setAccessibilityLabel(on ? "Awake is on" : "Awake is off")
         item.button?.toolTip = keeper.summary
     }
@@ -37,48 +43,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // Left click opens the menu; right click switches on or off at once.
+    // Left click opens the panel; right click switches on or off at once.
     @objc private func clicked() {
         if NSApp.currentEvent?.type == .rightMouseUp { keeper.toggle(); return }
-        let m = menu(); m.delegate = self
-        item.menu = m; item.button?.performClick(nil)
-    }
-    func menuDidClose(_ menu: NSMenu) { DispatchQueue.main.async { self.item.menu = nil } }
-
-    private func add(_ m: NSMenu, _ title: String, on: Bool = false, _ run: @escaping () -> Void) {
-        let i = NSMenuItem(title: title, action: #selector(run(_:)), keyEquivalent: "")
-        i.target = self; i.representedObject = Block(run); i.state = on ? .on : .off; m.addItem(i)
-    }
-    private func label(_ m: NSMenu, _ t: String) { let i = NSMenuItem(title: t, action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i) }
-    @objc private func run(_ i: NSMenuItem) { (i.representedObject as? Block)?.run() }
-    private final class Block { let run: () -> Void; init(_ r: @escaping () -> Void) { run = r } }
-
-    func menu() -> NSMenu {
-        let m = NSMenu(), k = keeper; m.autoenablesItems = false
-        label(m, k.summary)
-        for r in k.decision.reasons { label(m, "   " + r) }
-        m.addItem(.separator())
-        add(m, "Keep Awake", on: k.manual != .off && !k.dark) { k.toggle() }
-        let times = NSMenu()
-        for (t, min) in [("15 Minutes", 15.0), ("30 Minutes", 30), ("1 Hour", 60), ("2 Hours", 120), ("4 Hours", 240), ("8 Hours", 480)] { add(times, t) { k.keep(minutes: min) } }
-        times.addItem(.separator()); add(times, "Other…") { [weak self] in self?.askMinutes() }
-        let sub = NSMenuItem(title: "Keep Awake For", action: nil, keyEquivalent: ""); sub.submenu = times; m.addItem(sub)
-        add(m, "Dark Screen, Stay Unlocked", on: k.dark) { [weak self] in k.dark ? k.leaveDark() : self?.confirmDark() }
-        m.addItem(.separator())
-        add(m, "While Claude or Codex Is Working", on: k.settings.whileAI) { k.settings.whileAI.toggle() }
-        add(m, "Keep the Screen On Too", on: k.settings.screenToo) { k.settings.screenToo.toggle() }
-        m.addItem(.separator())
-        add(m, "Settings…") { [weak self] in self?.openSettings() }
-        add(m, "Quit Awake") { NSApp.terminate(nil) }
-        return m
-    }
-    private func askMinutes() {
-        let a = NSAlert(); a.messageText = "Keep awake for how many minutes?"
-        let f = NSTextField(string: "90"); f.frame = NSRect(x: 0, y: 0, width: 80, height: 24); a.accessoryView = f
-        a.addButton(withTitle: "Start"); a.addButton(withTitle: "Cancel"); a.window.initialFirstResponder = f
+        if popover.isShown { popover.performClose(nil); return }
+        keeper.update()
+        let host = NSHostingController(rootView: PanelView(keeper: keeper,
+            goDark: { [weak self] in self?.popover.performClose(nil); self?.confirmDark() },
+            openSettings: { [weak self] in self?.popover.performClose(nil); self?.openSettings() },
+            quit: { NSApp.terminate(nil) }))
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        popover.behavior = .transient
         NSApp.activate(ignoringOtherApps: true)
-        if a.runModal() == .alertFirstButtonReturn, f.doubleValue > 0 { keeper.keep(minutes: min(f.doubleValue, 60 * 24 * 7)) }
+        if let b = item.button { popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
+        popover.contentViewController?.view.window?.makeKey()
     }
+
     private func confirmDark() {
         if !UserDefaults.standard.bool(forKey: "darkExplained") {
             let a = NSAlert(); a.messageText = "The screen goes black, but the Mac stays unlocked"
@@ -112,6 +93,7 @@ case "on", "off", "status":
     print((try? String(contentsOf: Keeper.folder.appendingPathComponent("status.txt"), encoding: .utf8)) ?? "unknown", terminator: "")
     exit(0)
 case "--selftest": exit(SelfTest.run())
+case "--panels" where args.count > 1: SelfTest.panels(args[1]); exit(0)
 case "--snapshot" where args.count > 1: SelfTest.snapshot(args[1]); exit(0)
 case "--login-on": do { try SMAppService.mainApp.register() } catch { print(error.localizedDescription) }; print("open at login:", SMAppService.mainApp.status == .enabled ? "on" : "off"); exit(0)
 default: break

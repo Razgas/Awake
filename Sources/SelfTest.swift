@@ -31,6 +31,14 @@ enum SelfTest {
         check(!decide(Situation(now: now, lastAI: now), s).awake, "the Claude rule can be switched off")
         check((try? JSONDecoder().decode(Settings.self, from: Data("{}".utf8))) == Settings(), "older settings load")
 
+        print("Time left")
+        check(Keeper.short(29.2 * 60) == "30m" && Keeper.short(65 * 60) == "1h 05m" && Keeper.short(20) == "1m", "short times read well")
+        let t = Keeper(); t.testing = true; t.readBattery = { (false, 100) }
+        t.keep(minutes: 30); check(t.chosen == 30 && t.timeLeft == "30m", "30 minutes is marked and counted")
+        t.extend(minutes: 15); check(t.chosen == nil && t.timeLeft == "45m", "adding 15 minutes makes it 45")
+        t.set(.forever); check(t.chosen == nil && t.timeLeft == nil, "no countdown without an end")
+        t.set(.off); check(t.manual == .off, "stop")
+
         print("macOS")
         let h = PowerHold()
         check(held().isEmpty, "nothing held at first")
@@ -90,6 +98,26 @@ enum SelfTest {
         w.stop(); try? FileManager.default.removeItem(at: dir)
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0 ? 0 : 1
+    }
+    /// Draws the panel in each state, light and dark, into one picture.
+    static func panels(_ file: String) {
+        _ = NSApplication.shared
+        func k(_ f: (Keeper) -> Void) -> Keeper { let k = Keeper(); k.testing = true; k.settings = Settings(); k.readBattery = { (false, 100) }; k.readScreen = { 0.5 }; k.writeScreen = { _ in }; f(k); return k }
+        let states = [k { _ in }, k { $0.keep(minutes: 30) }, k { $0.keep(minutes: 60); $0.extend(minutes: 15) }, k { $0.set(.forever) }, k { $0.goDark() },
+                      k { $0.readBattery = { (true, 18) }; $0.set(.forever) }]
+        func grid(_ s: ColorScheme) -> some View {
+            HStack(alignment: .top, spacing: 14) { ForEach(states.indices, id: \.self) { i in
+                PanelView(keeper: states[i]).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14)) } }
+                .padding(14).background(s == .dark ? Color.black : Color.gray.opacity(0.4)).environment(\.colorScheme, s)
+        }
+        for (s, look) in [(ColorScheme.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
+            let host = NSHostingView(rootView: grid(s)); host.appearance = NSAppearance(named: look)
+            let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -9000, y: -9000), size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+            w.appearance = host.appearance; w.contentView = host; w.orderFrontRegardless(); RunLoop.main.run(until: Date().addingTimeInterval(1))
+            guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+            host.cacheDisplay(in: host.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file + (s == .dark ? "-dark.png" : "-light.png")))
+        }
+        states.forEach { $0.set(.off) }
     }
     static func snapshot(_ file: String) {
         _ = NSApplication.shared

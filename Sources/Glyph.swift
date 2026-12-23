@@ -32,6 +32,14 @@ enum Glyph {
         }
     }
 
+    static func image(_ face: Face, size: CGFloat) -> NSImage {
+        let i = NSImage(size: NSSize(width: size, height: size), flipped: false) { r in
+            draw(face, center: NSPoint(x: r.midX, y: r.midY + size * 0.03), size: size * 0.92, color: .black); return true
+        }
+        i.isTemplate = true
+        return i
+    }
+
     static func menuImage(_ face: Face) -> NSImage {
         let i = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { r in
             draw(face, center: NSPoint(x: r.midX, y: r.midY + 0.5), size: 18, color: .black); return true
