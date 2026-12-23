@@ -16,9 +16,7 @@ struct SettingsView: View {
                 LabeledContent("Now", value: keeper.summary)
                 ForEach(keeper.decision.reasons, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
             }
-            Section("When it keeps the Mac awake") {
-                Toggle("Keep the screen on too", isOn: $keeper.settings.screenToo)
-                Text("When this is off, the Mac keeps working but the screen can turn off and lock.").font(.callout).foregroundStyle(.secondary)
+            Section("General") {
                 Toggle("Light up a dark screen when I touch the Mac", isOn: $keeper.settings.wakeByHand)
                 Toggle("Show the time left in the menu bar", isOn: $keeper.settings.showTime)
                 Toggle("Open at login", isOn: Binding(get: { login }, set: { on in
@@ -31,6 +29,8 @@ struct SettingsView: View {
             Section("Claude and Codex") {
                 Toggle("Stay awake while they are working", isOn: $keeper.settings.whileAI)
                 Stepper("Finished after \(Int(keeper.settings.aiWait)) quiet minutes", value: $keeper.settings.aiWait, in: 2...60, step: 1).disabled(!keeper.settings.whileAI)
+                Toggle("Keep the screen on too", isOn: $keeper.settings.screenToo)
+                Text("Off: Claude and the apps below keep the Mac working, but the screen turns off and locks as usual. A time you pick yourself always keeps the screen on.").font(.callout).foregroundStyle(.secondary)
                 Text("Awake looks at when their session files last changed. It never opens them.").font(.callout).foregroundStyle(.secondary)
             }
             Section("While one of these apps is open") {

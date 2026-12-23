@@ -70,13 +70,13 @@ enum SelfTest {
         k.goDark(); turn(0.4); k.checkScreen(); k.set(.off); turn(0); k.checkScreen()
         check(!k.dark && k.manual == .off, "turning Awake off cancels it for good")
         (k, level, turn) = keeper()
-        k.set(.forever); k.goDark(); turn(0.4); k.checkScreen()
+        k.set(.forever); k.goDark(); k.checkScreen(); turn(0.4); k.checkScreen()
         check(!k.dark && k.manual == .forever, "Keep Awake stays on if it was on before")
         (k, level, turn) = keeper()
-        k.settings.screenToo = false; k.set(.forever); check(!k.holdsScreen, "screen may turn off when you choose that")
-        k.goDark(); check(k.holdsScreen, "but never in dark mode, or the Mac would lock")
+        k.settings.screenToo = false; k.set(.forever); check(k.holdsScreen, "a time you pick always keeps the screen on")
+        k.set(.off); k.goDark(); check(k.holdsScreen, "so does dark mode, or the Mac would lock")
         turn(0.4); k.checkScreen(); check(k.holdsScreen, "nor in the 10 minutes after")
-        k.checkScreen(now: Date().addingTimeInterval(Keeper.grace + 1)); check(!k.holdsScreen, "then your choice applies again")
+        k.checkScreen(now: Date().addingTimeInterval(Keeper.grace + 1)); k.set(.off); check(!k.holdsScreen, "then it lets go")
         k.set(.off)
         (k, level, turn) = keeper()
         k.goDark(); k.leaveDark()
@@ -100,6 +100,22 @@ enum SelfTest {
         let s0 = Date()
         k.goDark(); mark = 2; k.checkScreen(now: s0.addingTimeInterval(0.5))
         check(k.dark, "the hand that chose Go dark does not end it")
+        /// Plays 12 seconds with a pretend hand and a screen that reports late; returns when it lit up.
+        func play(lag: Double, _ hand: @escaping (Double) -> UInt64) -> (at: Double?, level: Float) {
+            var goal: Float = 0.6, shown: Float = 0.6, setAt = -10.0, t = 0.0, at: Double?
+            let q = Keeper(), t0 = Date(); q.testing = true; q.settings = Settings(); q.readBattery = { (false, 100) }
+            q.writeScreen = { goal = $0; setAt = t }; q.readScreen = { if t - setAt >= lag { shown = goal }; return shown }; q.readHands = { [1: hand(t)] }
+            q.goDark()
+            while t < 12 { t += 0.4; q.checkScreen(now: t0.addingTimeInterval(t)); if !q.dark, at == nil { at = t } }
+            let end = goal          // before cleaning up, which lights the screen again
+            q.set(.off); return (at, end)
+        }
+        for lag in [0, 0.6, 1.8] {
+            let moving = play(lag: lag) { UInt64($0 / 0.1) }, later = play(lag: lag) { $0 < 5 ? 0 : UInt64($0 / 0.1) }, never = play(lag: lag) { _ in 0 }
+            check((moving.at ?? 99) <= 3.7 && moving.level == 0.6, "a hand that never stops moving lights it up (screen \(lag) s late)")
+            check((later.at ?? 99) <= 5.7 && (later.at ?? 0) >= 5 && later.level == 0.6, "a touch after 5 seconds lights it up")
+            check(never.at == nil && never.level == 0, "no touch: stays black")
+        }
         k.checkScreen(now: s0.addingTimeInterval(3)); k.checkScreen(now: s0.addingTimeInterval(60))
         check(k.dark && level() == 0, "stays dark while only software is active")
         mark = 3; k.checkScreen(now: s0.addingTimeInterval(61))
@@ -129,6 +145,18 @@ enum SelfTest {
         w.stop(); try? FileManager.default.removeItem(at: dir)
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0 ? 0 : 1
+    }
+    /// The real timer and the real keyboard and trackpad, with a pretend screen: your screen never changes.
+    static func hands(_ rounds: Int) {
+        for i in 1...rounds {
+            var level: Float = 0.6
+            let k = Keeper(); k.testing = true; k.reallyWatch = true; k.settings = Settings(); k.readBattery = { (false, 100) }
+            k.readScreen = { level }; k.writeScreen = { level = $0 }
+            k.goDark(); let t0 = Date()
+            while k.dark, Date().timeIntervalSince(t0) < 14 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+            print("round \(i):", k.dark ? "no touch in 14 s, stayed black" : String(format: "touched, lit up after %.1f s, brightness back to %.1f", Date().timeIntervalSince(t0), level))
+            k.leaveDark(); k.set(.off); RunLoop.main.run(until: Date().addingTimeInterval(0.6)); fflush(stdout)
+        }
     }
     /// Draws the panel in each state, light and dark, into one picture.
     static func panels(_ file: String) {

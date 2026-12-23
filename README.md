@@ -4,14 +4,13 @@
 
 Keeps a Mac awake, and its screen on, when you want it to. It lives in the menu bar as a small MacBook with a face: eyes open when it is on, closed when it is off.
 
-<p align="center"><img src="docs/panel.png" width="300" alt="The panel: 30 minutes left, buttons for how long to stay awake, and three switches"></p>
+<p align="center"><img src="docs/panel.png" width="300" alt="The panel: 30 minutes left, buttons for how long to stay awake, and buttons for dark mode and Claude"></p>
 
-- **Keep awake** for a set time (or type your own, such as 48 or 1:30), with a live countdown, or until you stop it. The time left also shows in the menu bar. Right-click the icon to switch at once.
-- **While Claude or Codex is working**: stays awake by itself and stops after 10 quiet minutes (adjustable).
+- **Keep the screen on**, and the Mac unlocked, for a set time (or type your own, such as 48 or 1:30), with a live countdown, or until you stop it. The time left also shows in the menu bar. Right-click the icon to switch at once.
+- **While Claude or Codex is working**: stays awake by itself and stops after 10 quiet minutes (adjustable). Settings decide whether the screen stays on too.
 - **Dark screen, stay unlocked**: the screen goes black but the Mac does not lock, for working on it from another device. Touch the trackpad or press a key and it lights up again. Clicks and keys made by software, such as an AI assistant at work, are meant to leave it dark.
 - **While a chosen app is open.**
 - **Battery protection**: stops at 20% on battery (adjustable), or works only when plugged in.
-- **Screen: stays on or may lock.** The time says how long the Mac stays awake; this says whether the screen does too. If it may turn off, the Mac keeps working but can lock.
 
 Closing the lid still puts the Mac to sleep.
 

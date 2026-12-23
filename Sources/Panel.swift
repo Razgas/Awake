@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// What opens from the menu bar: how long is left on top, how long to stay awake below it, and three switches.
+/// What opens from the menu bar: what is happening now, how long to keep the screen on, and two extras.
 struct PanelView: View {
     @ObservedObject var keeper: Keeper
     var goDark: () -> Void = {}
@@ -18,17 +18,13 @@ struct PanelView: View {
         VStack(spacing: 14) {
             header
             VStack(alignment: .leading, spacing: 7) {
-                caption("Stay awake for")
+                caption("Keep the screen on for")
                 HStack(spacing: 6) { ForEach(choices, id: \.0) { chip($0.0, $0.1) }; other }
                 if typing { entry }
             }
-            VStack(alignment: .leading, spacing: 7) {
-            caption("While awake")
             HStack(spacing: 8) {
-                tile("Screen", "display", on: keeper.settings.screenToo, state: keeper.settings.screenToo ? "Stays on" : "May lock", help: "Stays on: the screen never turns off or locks by itself. May lock: only the Mac keeps working.") { keeper.settings.screenToo.toggle() }
-                tile("Claude", "sparkles", on: keeper.settings.whileAI, state: keeper.settings.whileAI ? "When busy" : "Ignored", help: "Stay awake by itself while Claude or Codex is working. Being open does not count.") { keeper.settings.whileAI.toggle() }
-                tile("Go dark", "moon.fill", on: keeper.dark, state: keeper.dark ? "On" : "Off", help: "Black screen, but the Mac stays unlocked") { keeper.dark ? keeper.leaveDark() : goDark() }
-            }
+                tile("Go dark", "moon.fill", on: keeper.dark, state: "Stays unlocked", help: "The screen looks off but the Mac stays unlocked. Touch it to light up again.") { keeper.dark ? keeper.leaveDark() : goDark() }
+                tile("Claude", "sparkles", on: keeper.settings.whileAI, state: keeper.settings.whileAI ? "No sleep if busy" : "Off", help: "The Mac stays awake by itself while Claude or Codex is working. Being open does not count.") { keeper.settings.whileAI.toggle() }
             }
             HStack {
                 Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
@@ -67,15 +63,15 @@ struct PanelView: View {
         if keeper.decision.paused != nil { Text("Paused") }
         else if keeper.dark { Text("Dark") }
         else if case .until(let end) = keeper.manual, end > Date() { Text(timerInterval: Date()...end, countsDown: true).monospacedDigit() }
-        else { Text(keeper.decision.awake ? "Awake" : "Off") }
+        else { Text(keeper.manual == .forever ? "On" : keeper.decision.awake ? "Awake" : "Off") }
     }
     private var subtitle: String {
         if let p = keeper.decision.paused { return p.replacingOccurrences(of: "Paused: ", with: "").capitalizedFirst }
-        if keeper.dark { return "Screen black, unlocked" }
+        if keeper.dark { return "Touch to light up" }
         switch keeper.manual {
-        case .until: return keeper.settings.screenToo ? "left, screen stays on" : "left, screen may lock"
-        case .forever: return keeper.settings.screenToo ? "No limit, screen stays on" : "No limit, screen may lock"
-        case .off: return keeper.decision.auto.first ?? "Your Mac sleeps as usual"
+        case .until: return "Screen stays on"
+        case .forever: return "Until you turn it off"
+        case .off: return keeper.decision.auto.first ?? "Screen locks as usual"
         }
     }
 
@@ -127,19 +123,20 @@ struct PanelView: View {
 
     private func tile(_ t: String, _ symbol: String, on: Bool, state: String, help: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            VStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? .white : .primary)
-                    .frame(width: 32, height: 32).background(on ? AnyShapeStyle(amber) : AnyShapeStyle(Color.primary.opacity(0.10)), in: Circle())
-                VStack(spacing: 1) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(on ? .white : .primary)
+                    .frame(width: 30, height: 30).background(on ? AnyShapeStyle(amber) : AnyShapeStyle(Color.primary.opacity(0.10)), in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
                     Text(t).font(.system(size: 12, weight: .medium))
-                    Text(state).font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text(state).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 10)
+            .padding(9)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(help).accessibilityLabel(t).accessibilityValue(state)
+        .buttonStyle(.plain).help(help).accessibilityLabel(t).accessibilityValue(on ? "On" : "Off").accessibilityHint(help)
     }
     private func round(_ mark: some View, _ name: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {

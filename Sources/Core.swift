@@ -5,7 +5,7 @@ import IOKit.ps
 // MARK: Settings
 
 struct Settings: Codable, Equatable {
-    var screenToo = true            // false: the Mac stays awake but the screen may turn off
+    var screenToo = true            // only when it stays awake by itself (Claude, apps); a time you pick always keeps the screen on
     var whileAI = true
     var aiWait = 10.0               // minutes without activity before Claude or Codex counts as finished
     var wakeByHand = true           // a real key press or touch lights up a dark screen
@@ -179,6 +179,8 @@ final class Keeper: ObservableObject {
     @Published private(set) var dark = false
     @Published private(set) var chosen: Double?      // the length picked, while it runs unchanged
     var ticked: () -> Void = {}
+    /// A time you picked always means the screen stays on and does not lock.
+    var keepsScreen: Bool { manual != .off || dark || darkAgainUntil != nil || settings.screenToo }
     var holdsScreen: Bool { hold.screen == true }
     private let hold = PowerHold(), ai = AIWatcher()
     private var before: Float?
@@ -190,8 +192,10 @@ final class Keeper: ObservableObject {
     var writeScreen: (Float) -> Void = { Brightness.level = $0 }
     var readBattery = Battery.read
     var readHands = Hands.marks
-    private var marks: [UInt64: UInt64] = [:], quietSince = Date(), armed = false
+    private var marks: [UInt64: UInt64] = [:], darkSince = Date(), armed = false, sawBlack = false
+    private var usual: Float = 0.5, activity: NSObjectProtocol?
     var testing = false
+    var reallyWatch = false         // for a test with real hands and a pretend screen
     /// How long the Mac stays awake after you brighten a dark screen.
     static let grace: TimeInterval = 10 * 60
 
@@ -235,7 +239,7 @@ final class Keeper: ObservableObject {
     func goDark() {
         guard !dark, let b = readScreen() else { return }
         previous = darkAgainUntil == nil ? manual : previous
-        before = b; dark = true; darkAgainUntil = nil
+        before = b; usual = b; dark = true; darkAgainUntil = nil
         set(.forever)
         guard decision.awake else { dark = false; before = nil; set(previous); return }      // e.g. battery too low: don't black out for nothing
         writeScreen(0)
@@ -252,7 +256,7 @@ final class Keeper: ObservableObject {
 
     private func watchScreen() {
         screenTimer?.invalidate()
-        guard !testing else { return }
+        guard !testing || reallyWatch else { return }
         let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.checkScreen() }
         RunLoop.main.add(t, forMode: .common); screenTimer = t
     }
@@ -262,13 +266,16 @@ final class Keeper: ObservableObject {
         if settings.wakeByHand, dark || darkAgainUntil != nil {
             let new = readHands(), touched = Hands.touched(marks, new)
             marks = new
-            if touched { quietSince = now }
-            if !armed { armed = now.timeIntervalSince(quietSince) >= 2 }       // the hand that chose "Go dark" gets time to leave
-            else if touched { backInPerson(); return }
+            let passed = now.timeIntervalSince(darkSince)
+            // The hand that chose "Go dark" gets a moment to let go. After 3 seconds any touch counts, even one that never stopped.
+            if !armed { armed = passed >= 1.5 && (!touched || passed >= 3) }
+            if armed && touched { backInPerson(); return }
         }
         guard let level = readScreen() else { return }
         if dark {
-            guard level >= 0.03 else { return }
+            // The screen can take a moment to report that it is black; that is not someone brightening it.
+            guard level >= 0.03 else { sawBlack = true; return }
+            guard sawBlack || now.timeIntervalSince(darkSince) >= 3 else { return }
             dark = false; before = nil
             set(previous == .forever ? .forever : .until(now.addingTimeInterval(Self.grace)))
             darkAgainUntil = now.addingTimeInterval(Self.grace)     // set() cleared it
@@ -277,8 +284,11 @@ final class Keeper: ObservableObject {
             if level < 0.03 { goDarkAgain() }
         } else { darkAgainUntil = nil; endWatch(); update() }
     }
-    private func endWatch() { screenTimer?.invalidate(); screenTimer = nil; Contacts.shared.stop() }
-    private func arm() { if settings.wakeByHand && !testing { Contacts.shared.start() }; marks = readHands(); quietSince = Date(); armed = false }
+    private func endWatch() { screenTimer?.invalidate(); screenTimer = nil; Contacts.shared.stop(); if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil } }
+    private func arm() { if settings.wakeByHand && (!testing || reallyWatch) { Contacts.shared.start() }; marks = readHands(); darkSince = Date(); armed = false; sawBlack = false
+        // Without this, macOS may slow a background app down so much that it misses the touch.
+        if activity == nil && !testing { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "Watching for a touch") }
+    }
     /// You are at the Mac: light up and return to how things were before.
     private func backInPerson() {
         if dark { dark = false; lightUp() }
@@ -286,7 +296,7 @@ final class Keeper: ObservableObject {
         set(previous)
     }
     private func goDarkAgain() {
-        dark = true; darkAgainUntil = nil; before = 0.5
+        dark = true; darkAgainUntil = nil; before = usual
         set(.forever)
     }
 
@@ -296,7 +306,7 @@ final class Keeper: ObservableObject {
         if settings.whileAI, let l = ai.last, Date().timeIntervalSince(l) < 3600 { x.aiHolding = AIWatcher.claudeHolding }
         x.openApp = settings.apps.first { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.id).isEmpty }?.name
         let d = decide(x, settings)
-        if d.awake { hold.hold(screen: settings.screenToo || dark || darkAgainUntil != nil, reason: d.reasons.joined(separator: ", ")) } else { hold.release() }
+        if d.awake { hold.hold(screen: keepsScreen, reason: d.reasons.joined(separator: ", ")) } else { hold.release() }
         if d != decision { decision = d }
         if dark && !d.awake { dark = false; lightUp(); manual = .off }     // never leave a black screen behind
         writeStatus()
@@ -307,7 +317,7 @@ final class Keeper: ObservableObject {
     var summary: String {
         if let p = decision.paused { return p }
         if !decision.awake { return "Off: normal sleep" }
-        return (dark ? "Dark and unlocked" : settings.screenToo ? "Awake, screen on" : "Awake, screen may turn off")
+        return (dark ? "Dark and unlocked" : keepsScreen ? "Awake, screen stays on" : "Awake, but the screen may turn off and lock")
     }
     private var lastStatus = ""
     private func writeStatus() {

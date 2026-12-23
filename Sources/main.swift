@@ -93,6 +93,7 @@ case "on", "off", "status":
     print((try? String(contentsOf: Keeper.folder.appendingPathComponent("status.txt"), encoding: .utf8)) ?? "unknown", terminator: "")
     exit(0)
 case "--selftest": exit(SelfTest.run())
+case "--hands": SelfTest.hands(3); exit(0)
 case "--panels" where args.count > 1: SelfTest.panels(args[1]); exit(0)
 case "--snapshot" where args.count > 1: SelfTest.snapshot(args[1]); exit(0)
 case "--login-on": do { try SMAppService.mainApp.register() } catch { print(error.localizedDescription) }; print("open at login:", SMAppService.mainApp.status == .enabled ? "on" : "off"); exit(0)
