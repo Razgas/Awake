@@ -8,6 +8,7 @@ struct Settings: Codable, Equatable {
     var screenToo = true            // false: the Mac stays awake but the screen may turn off
     var whileAI = true
     var aiWait = 10.0               // minutes without activity before Claude or Codex counts as finished
+    var wakeByHand = true           // a real key press or touch lights up a dark screen
     var showTime = true             // time left beside the menu bar icon
     var batteryFloor = 20.0         // percent; 0 = no limit
     var onlyOnPower = false
@@ -20,6 +21,7 @@ struct Settings: Codable, Equatable {
         screenToo = try c.decodeIfPresent(Bool.self, forKey: .screenToo) ?? screenToo
         whileAI = try c.decodeIfPresent(Bool.self, forKey: .whileAI) ?? whileAI
         aiWait = try c.decodeIfPresent(Double.self, forKey: .aiWait) ?? aiWait
+        wakeByHand = try c.decodeIfPresent(Bool.self, forKey: .wakeByHand) ?? wakeByHand
         showTime = try c.decodeIfPresent(Bool.self, forKey: .showTime) ?? showTime
         batteryFloor = try c.decodeIfPresent(Double.self, forKey: .batteryFloor) ?? batteryFloor
         onlyOnPower = try c.decodeIfPresent(Bool.self, forKey: .onlyOnPower) ?? onlyOnPower
@@ -187,6 +189,8 @@ final class Keeper: ObservableObject {
     var readScreen: () -> Float? = { Brightness.level }
     var writeScreen: (Float) -> Void = { Brightness.level = $0 }
     var readBattery = Battery.read
+    var readHands = Hands.marks
+    private var marks: [UInt64: UInt64] = [:], quietSince = Date(), armed = false
     var testing = false
     /// How long the Mac stays awake after you brighten a dark screen.
     static let grace: TimeInterval = 10 * 60
@@ -235,6 +239,7 @@ final class Keeper: ObservableObject {
         set(.forever)
         guard decision.awake else { dark = false; before = nil; set(previous); return }      // e.g. battery too low: don't black out for nothing
         writeScreen(0)
+        arm()
         watchScreen()
     }
     func leaveDark() {
@@ -248,12 +253,19 @@ final class Keeper: ObservableObject {
     private func watchScreen() {
         screenTimer?.invalidate()
         guard !testing else { return }
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkScreen() }
+        let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.checkScreen() }
         RunLoop.main.add(t, forMode: .common); screenTimer = t
     }
     /// Someone brightened the screen, so dark mode is over. If it was Claude taking a look, the screen goes black again
     /// soon after and dark mode picks up where it left off; until then the Mac stays awake for a few minutes.
     func checkScreen(now: Date = Date()) {
+        if settings.wakeByHand, dark || darkAgainUntil != nil {
+            let new = readHands(), touched = Hands.touched(marks, new)
+            marks = new
+            if touched { quietSince = now }
+            if !armed { armed = now.timeIntervalSince(quietSince) >= 2 }       // the hand that chose "Go dark" gets time to leave
+            else if touched { backInPerson(); return }
+        }
         guard let level = readScreen() else { return }
         if dark {
             guard level >= 0.03 else { return }
@@ -263,7 +275,15 @@ final class Keeper: ObservableObject {
             update()
         } else if let limit = darkAgainUntil, now < limit {
             if level < 0.03 { goDarkAgain() }
-        } else { darkAgainUntil = nil; screenTimer?.invalidate(); screenTimer = nil; update() }
+        } else { darkAgainUntil = nil; endWatch(); update() }
+    }
+    private func endWatch() { screenTimer?.invalidate(); screenTimer = nil; Contacts.shared.stop() }
+    private func arm() { if settings.wakeByHand && !testing { Contacts.shared.start() }; marks = readHands(); quietSince = Date(); armed = false }
+    /// You are at the Mac: light up and return to how things were before.
+    private func backInPerson() {
+        if dark { dark = false; lightUp() }
+        endWatch()
+        set(previous)
     }
     private func goDarkAgain() {
         dark = true; darkAgainUntil = nil; before = 0.5

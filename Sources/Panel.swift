@@ -9,16 +9,26 @@ struct PanelView: View {
     var quit: () -> Void = {}
 
     private let amber = Color(red: 0.95, green: 0.52, blue: 0.10)
-    private let choices: [(String, Double?)] = [("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120), ("4h", 240), ("∞", nil)]
+    private let choices: [(String, Double?)] = [("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120), ("∞", nil)]
+    @State var typing = false
+    @State private var typed = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 14) {
             header
-            HStack(spacing: 6) { ForEach(choices, id: \.0) { chip($0.0, $0.1) } }
+            VStack(alignment: .leading, spacing: 7) {
+                caption("Stay awake for")
+                HStack(spacing: 6) { ForEach(choices, id: \.0) { chip($0.0, $0.1) }; other }
+                if typing { entry }
+            }
+            VStack(alignment: .leading, spacing: 7) {
+            caption("While awake")
             HStack(spacing: 8) {
-                tile("Screen on", "display", on: keeper.settings.screenToo, help: "Keep the screen on too, not only the Mac") { keeper.settings.screenToo.toggle() }
-                tile("With Claude", "sparkles", on: keeper.settings.whileAI, help: "Stay awake while Claude or Codex is working") { keeper.settings.whileAI.toggle() }
-                tile("Go dark", "moon.fill", on: keeper.dark, help: "Black screen, but the Mac stays unlocked") { keeper.dark ? keeper.leaveDark() : goDark() }
+                tile("Screen", "display", on: keeper.settings.screenToo, state: keeper.settings.screenToo ? "Stays on" : "May lock", help: "Stays on: the screen never turns off or locks by itself. May lock: only the Mac keeps working.") { keeper.settings.screenToo.toggle() }
+                tile("Claude", "sparkles", on: keeper.settings.whileAI, state: keeper.settings.whileAI ? "When busy" : "Ignored", help: "Stay awake by itself while Claude or Codex is working. Being open does not count.") { keeper.settings.whileAI.toggle() }
+                tile("Go dark", "moon.fill", on: keeper.dark, state: keeper.dark ? "On" : "Off", help: "Black screen, but the Mac stays unlocked") { keeper.dark ? keeper.leaveDark() : goDark() }
+            }
             }
             HStack {
                 Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
@@ -63,8 +73,8 @@ struct PanelView: View {
         if let p = keeper.decision.paused { return p.replacingOccurrences(of: "Paused: ", with: "").capitalizedFirst }
         if keeper.dark { return "Screen black, unlocked" }
         switch keeper.manual {
-        case .until: return keeper.decision.auto.isEmpty ? "left, then normal sleep" : "left on your timer"
-        case .forever: return "Until you stop it"
+        case .until: return keeper.settings.screenToo ? "left, screen stays on" : "left, screen may lock"
+        case .forever: return keeper.settings.screenToo ? "No limit, screen stays on" : "No limit, screen may lock"
         case .off: return keeper.decision.auto.first ?? "Your Mac sleeps as usual"
         }
     }
@@ -85,20 +95,51 @@ struct PanelView: View {
         .buttonStyle(.plain).help(minutes == nil ? "Until you stop it" : "Stay awake for \(t)")
         .accessibilityLabel(minutes == nil ? "Until you stop it" : "\(Int(minutes!)) minutes").accessibilityAddTraits(on ? .isSelected : [])
     }
+    private func caption(_ t: String) -> some View { Text(t).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary) }
+
+    /// The last button: type any length.
+    private var other: some View {
+        let mine = keeper.chosen.flatMap { c in keeper.manual != .off && !choices.contains { $0.1 == c } ? c : nil }
+        return Button { typing.toggle(); focused = typing } label: {
+            Group {
+                if let mine { Text(mine < 60 ? "\(Int(mine))m" : "\(Int(mine) / 60):\(String(format: "%02d", Int(mine) % 60))").font(.system(size: 12, weight: .medium, design: .rounded)) }
+                else { Image(systemName: "pencil").font(.system(size: 12, weight: .semibold)) }
+            }
+            .frame(maxWidth: .infinity).frame(height: 30).foregroundStyle(mine != nil ? .white : .primary)
+            .background(mine != nil ? AnyShapeStyle(amber) : AnyShapeStyle(Color.primary.opacity(typing ? 0.18 : 0.08)), in: Capsule()).contentShape(Capsule())
+        }.buttonStyle(.plain).help("Type your own time").accessibilityLabel("Your own time")
+    }
+    private var entry: some View {
+        HStack(spacing: 8) {
+            TextField("48 or 1:30", text: $typed).textFieldStyle(.roundedBorder).focused($focused).onSubmit(go).frame(width: 100)
+            Text("min, or h:mm").lineLimit(1).fixedSize().font(.system(size: 11)).foregroundStyle(.secondary)
+            Spacer()
+            Button("Start", action: go).disabled(minutes(from: typed) == nil)
+        }
+        .onAppear { focused = true }
+    }
+    private func go() {
+        guard let m = minutes(from: typed) else { return }
+        if keeper.dark { keeper.leaveDark() }
+        keeper.keep(minutes: m); typing = false; typed = ""
+    }
     private func start(_ minutes: Double?) { if let minutes { keeper.keep(minutes: minutes) } else { keeper.set(.forever) } }
 
-    private func tile(_ t: String, _ symbol: String, on: Bool, help: String, _ act: @escaping () -> Void) -> some View {
+    private func tile(_ t: String, _ symbol: String, on: Bool, state: String, help: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             VStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? .white : .primary)
                     .frame(width: 32, height: 32).background(on ? AnyShapeStyle(amber) : AnyShapeStyle(Color.primary.opacity(0.10)), in: Circle())
-                Text(t).font(.system(size: 11, weight: .medium))
+                VStack(spacing: 1) {
+                    Text(t).font(.system(size: 12, weight: .medium))
+                    Text(state).font(.system(size: 10)).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity).padding(.vertical, 10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(help).accessibilityLabel(t).accessibilityValue(on ? "On" : "Off")
+        .buttonStyle(.plain).help(help).accessibilityLabel(t).accessibilityValue(state)
     }
     private func round(_ mark: some View, _ name: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {

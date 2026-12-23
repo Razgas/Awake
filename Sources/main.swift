@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func confirmDark() {
         if !UserDefaults.standard.bool(forKey: "darkExplained") {
             let a = NSAlert(); a.messageText = "The screen goes black, but the Mac stays unlocked"
-            a.informativeText = "Use this when you work on this Mac from your phone. Anyone who can touch it can use it, so only do this where you trust the people around.\n\nTo see again, press the brightness-up key: that also ends dark mode. ⌃⌘Q locks the Mac at any time."
+            a.informativeText = "Use this when you work on this Mac from your phone. Anyone who can touch it can use it, so only do this where you trust the people around.\n\nTo see again, press a key or touch the trackpad. Clicks and keys from Claude or other software leave it dark. ⌃⌘Q locks the Mac at any time."
             a.addButton(withTitle: "Go Dark"); a.addButton(withTitle: "Cancel")
             NSApp.activate(ignoringOtherApps: true)
             guard a.runModal() == .alertFirstButtonReturn else { return }

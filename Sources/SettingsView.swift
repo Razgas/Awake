@@ -19,6 +19,7 @@ struct SettingsView: View {
             Section("When it keeps the Mac awake") {
                 Toggle("Keep the screen on too", isOn: $keeper.settings.screenToo)
                 Text("When this is off, the Mac keeps working but the screen can turn off and lock.").font(.callout).foregroundStyle(.secondary)
+                Toggle("Light up a dark screen when I touch the Mac", isOn: $keeper.settings.wakeByHand)
                 Toggle("Show the time left in the menu bar", isOn: $keeper.settings.showTime)
                 Toggle("Open at login", isOn: Binding(get: { login }, set: { on in
                     do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; problem = "" }

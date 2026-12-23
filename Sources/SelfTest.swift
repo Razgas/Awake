@@ -52,6 +52,7 @@ enum SelfTest {
         func keeper() -> (Keeper, () -> Float, (Float) -> Void) {
             var level: Float = 0.6
             let k = Keeper(); k.testing = true; k.readBattery = { (false, 100) }
+            k.settings = Settings(); k.readHands = { [1: 0] }
             k.readScreen = { level }; k.writeScreen = { level = $0 }
             return (k, { level }, { level = $0 })
         }
@@ -85,6 +86,36 @@ enum SelfTest {
         check(!k.dark && level() == 0.6, "does not go black on a low battery")
         k.set(.off)
 
+        print("Your hand or software")
+        check(!Hands.marks().isEmpty, "keyboard and trackpad found: \(Hands.marks().count)")
+        Contacts.shared.start(); check(Contacts.shared.deviceCount > 0, "touch surfaces found: \(Contacts.shared.deviceCount)")
+        let m0 = Hands.marks(), at0 = CGEvent(source: nil)?.location ?? .zero
+        for _ in 0..<5 { CGWarpMouseCursorPosition(at0) }
+        let keys = m0.keys.sorted(), m1 = Hands.marks()
+        check(keys == m1.keys.sorted(), "same devices both times")
+        Contacts.shared.stop()
+        check(!Hands.touched([1: 5], [1: 5, 2: 9]) && !Hands.touched([1: 5, 2: 1], [1: 5]) && Hands.touched([1: 5], [1: 6]), "only a change on a known device counts")
+        var mark: UInt64 = 1
+        (k, level, turn) = keeper(); k.readHands = { [1: mark] }
+        let s0 = Date()
+        k.goDark(); mark = 2; k.checkScreen(now: s0.addingTimeInterval(0.5))
+        check(k.dark, "the hand that chose Go dark does not end it")
+        k.checkScreen(now: s0.addingTimeInterval(3)); k.checkScreen(now: s0.addingTimeInterval(60))
+        check(k.dark && level() == 0, "stays dark while only software is active")
+        mark = 3; k.checkScreen(now: s0.addingTimeInterval(61))
+        check(!k.dark && level() == 0.6 && k.manual == .off, "a real touch brings back your brightness and settings")
+        (k, level, turn) = keeper(); k.readHands = { [1: mark] }; k.settings.wakeByHand = false
+        k.goDark(); k.checkScreen(now: s0.addingTimeInterval(3)); mark = 9; k.checkScreen(now: s0.addingTimeInterval(4))
+        check(k.dark, "can be switched off in Settings"); k.set(.off)
+        (k, level, turn) = keeper(); k.readHands = { [1: mark] }
+        k.goDark(); k.checkScreen(now: s0.addingTimeInterval(3)); turn(0.4); k.checkScreen(now: s0.addingTimeInterval(4))
+        mark = 10; k.checkScreen(now: s0.addingTimeInterval(5)); turn(0); k.checkScreen(now: s0.addingTimeInterval(6))
+        check(!k.dark && k.manual == .off, "a touch while Claude is looking also means you are back")
+
+        print("Your own time")
+        for (text, want) in [("48", 48.0), ("90m", 90), ("2h", 120), ("1h 30m", 90), ("1h30", 90), ("1:30", 90), ("0:45", 45)] { check(minutes(from: text) == want, "\(text) is \(Int(want)) minutes") }
+        for bad in ["", "0", "-5", "abc", "1:2:3", "99999", "h", "nan"] { check(minutes(from: bad) == nil, "“\(bad)” is refused") }
+
         print("Noticing Claude")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("awake-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -103,11 +134,11 @@ enum SelfTest {
     static func panels(_ file: String) {
         _ = NSApplication.shared
         func k(_ f: (Keeper) -> Void) -> Keeper { let k = Keeper(); k.testing = true; k.settings = Settings(); k.readBattery = { (false, 100) }; k.readScreen = { 0.5 }; k.writeScreen = { _ in }; f(k); return k }
-        let states = [k { _ in }, k { $0.keep(minutes: 30) }, k { $0.keep(minutes: 60); $0.extend(minutes: 15) }, k { $0.set(.forever) }, k { $0.goDark() },
+        let states = [k { _ in }, k { $0.keep(minutes: 30) }, k { $0.keep(minutes: 48) }, k { $0.settings.screenToo = false; $0.set(.forever) }, k { $0.goDark() },
                       k { $0.readBattery = { (true, 18) }; $0.set(.forever) }]
         func grid(_ s: ColorScheme) -> some View {
             HStack(alignment: .top, spacing: 14) { ForEach(states.indices, id: \.self) { i in
-                PanelView(keeper: states[i]).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14)) } }
+                PanelView(keeper: states[i], typing: i == 0).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14)) } }
                 .padding(14).background(s == .dark ? Color.black : Color.gray.opacity(0.4)).environment(\.colorScheme, s)
         }
         for (s, look) in [(ColorScheme.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
