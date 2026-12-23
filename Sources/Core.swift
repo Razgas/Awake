@@ -167,10 +167,11 @@ final class AIWatcher {
 
 final class Keeper: ObservableObject {
     static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Awake")
-    @Published var settings: Settings { didSet { if settings != oldValue { save(); update() } } }
+    @Published var settings: Settings { didSet { if settings != oldValue { if !testing { save() }; update() } } }
     @Published private(set) var manual = Manual.off
     @Published private(set) var decision = Decision()
     @Published private(set) var dark = false
+    var holdsScreen: Bool { hold.screen == true }
     private let hold = PowerHold(), ai = AIWatcher()
     private var before: Float?
     private var previous = Manual.off       // what was on before going dark
@@ -243,12 +244,12 @@ final class Keeper: ObservableObject {
         if dark {
             guard level >= 0.03 else { return }
             dark = false; before = nil
-            darkAgainUntil = now.addingTimeInterval(Self.grace)
             set(previous == .forever ? .forever : .until(now.addingTimeInterval(Self.grace)))
-            darkAgainUntil = now.addingTimeInterval(Self.grace)
+            darkAgainUntil = now.addingTimeInterval(Self.grace)     // set() cleared it
+            update()
         } else if let limit = darkAgainUntil, now < limit {
             if level < 0.03 { goDarkAgain() }
-        } else { darkAgainUntil = nil; screenTimer?.invalidate(); screenTimer = nil }
+        } else { darkAgainUntil = nil; screenTimer?.invalidate(); screenTimer = nil; update() }
     }
     private func goDarkAgain() {
         dark = true; darkAgainUntil = nil; before = 0.5
@@ -261,7 +262,7 @@ final class Keeper: ObservableObject {
         if settings.whileAI, let l = ai.last, Date().timeIntervalSince(l) < 3600 { x.aiHolding = AIWatcher.claudeHolding }
         x.openApp = settings.apps.first { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.id).isEmpty }?.name
         let d = decide(x, settings)
-        if d.awake { hold.hold(screen: settings.screenToo || dark, reason: d.reasons.joined(separator: ", ")) } else { hold.release() }
+        if d.awake { hold.hold(screen: settings.screenToo || dark || darkAgainUntil != nil, reason: d.reasons.joined(separator: ", ")) } else { hold.release() }
         if d != decision { decision = d }
         if dark && !d.awake { dark = false; lightUp(); manual = .off }     // never leave a black screen behind
         writeStatus()

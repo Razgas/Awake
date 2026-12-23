@@ -64,6 +64,12 @@ enum SelfTest {
         k.set(.forever); k.goDark(); turn(0.4); k.checkScreen()
         check(!k.dark && k.manual == .forever, "Keep Awake stays on if it was on before")
         (k, level, turn) = keeper()
+        k.settings.screenToo = false; k.set(.forever); check(!k.holdsScreen, "screen may turn off when you choose that")
+        k.goDark(); check(k.holdsScreen, "but never in dark mode, or the Mac would lock")
+        turn(0.4); k.checkScreen(); check(k.holdsScreen, "nor in the 10 minutes after")
+        k.checkScreen(now: Date().addingTimeInterval(Keeper.grace + 1)); check(!k.holdsScreen, "then your choice applies again")
+        k.set(.off)
+        (k, level, turn) = keeper()
         k.goDark(); k.leaveDark()
         check(!k.dark && level() == 0.6 && k.manual == .off, "turning it off in the menu brings the brightness back")
         (k, level, turn) = keeper(); k.readBattery = { (true, 10) }
