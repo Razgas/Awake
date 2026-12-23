@@ -5,10 +5,10 @@ import ServiceManagement
 
 let commandName = Notification.Name("local.awake.command")
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let keeper = Keeper()
     private var item: NSStatusItem!
-    private let popover = NSPopover()
+    private let popup = Popup()
     private var window: NSWindow?
     private var bag: Set<AnyCancellable> = []
 
@@ -17,7 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.target = self; item.button?.action = #selector(clicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         keeper.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.redraw() }.store(in: &bag)
-        DistributedNotificationCenter.default().addObserver(forName: commandName, object: nil, queue: .main) { [weak self] n in self?.command(n.object as? String ?? "") }
+        DistributedNotificationCenter.default().addObserver(forName: commandName, object: nil, queue: .main) { [weak self] n in
+            let text = n.object as? String ?? ""
+            MainActor.assumeIsolated { self?.command(text) }
+        }
         keeper.ticked = { [weak self] in self?.redraw() }
         keeper.start(); redraw()
     }
@@ -46,18 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Left click opens the panel; right click switches on or off at once.
     @objc private func clicked() {
         if NSApp.currentEvent?.type == .rightMouseUp { keeper.toggle(); return }
-        if popover.isShown { popover.performClose(nil); return }
         keeper.update()
-        let host = NSHostingController(rootView: PanelView(keeper: keeper,
-            goDark: { [weak self] in self?.popover.performClose(nil); self?.confirmDark() },
-            openSettings: { [weak self] in self?.popover.performClose(nil); self?.openSettings() },
+        popup.toggle(under: item.button, PanelView(keeper: keeper,
+            goDark: { [weak self] in self?.popup.close(); self?.confirmDark() },
+            openSettings: { [weak self] in self?.popup.close(); self?.openSettings() },
             quit: { NSApp.terminate(nil) }))
-        host.sizingOptions = .preferredContentSize
-        popover.contentViewController = host
-        popover.behavior = .transient
-        NSApp.activate(ignoringOtherApps: true)
-        if let b = item.button { popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
-        popover.contentViewController?.view.window?.makeKey()
     }
 
     private func confirmDark() {
@@ -100,7 +96,7 @@ case "--login-on": do { try SMAppService.mainApp.register() } catch { print(erro
 default: break
 }
 let app = NSApplication.shared
-let delegate = AppDelegate()
+let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()

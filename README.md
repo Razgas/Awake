@@ -49,7 +49,7 @@ Awake needs no special permission, has no server and never goes online. To see w
 | File | What it does |
 |---|---|
 | `Core.swift` | Decides when to stay awake, and holds a standard macOS power assertion while it should |
-| `Panel.swift` | The panel that opens from the menu bar |
+| `Panel.swift`, `Popup.swift` | The panel that opens from the menu bar, and how it opens and closes |
 | `Hands.swift` | Tells real touches from software clicks in dark mode |
 | `main.swift` | The menu bar icon and the commands above |
 | `SettingsView.swift` | The settings window |

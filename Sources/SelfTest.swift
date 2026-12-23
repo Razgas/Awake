@@ -132,6 +132,13 @@ enum SelfTest {
         for (text, want) in [("48", 48.0), ("90m", 90), ("2h", 120), ("1h 30m", 90), ("1h30", 90), ("1:30", 90), ("0:45", 45)] { check(minutes(from: text) == want, "\(text) is \(Int(want)) minutes") }
         for bad in ["", "0", "-5", "abc", "1:2:3", "99999", "h", "nan"] { check(minutes(from: bad) == nil, "“\(bad)” is refused") }
 
+        print("Panel")
+        MainActor.assumeIsolated {
+            _ = NSApplication.shared
+            let p = Popup(); p.watch(); check(p.isWatching, "it can watch for clicks elsewhere without a permission")
+            p.popoverDidClose(Notification(name: NSPopover.didCloseNotification)); check(!p.isWatching, "and stops when the panel is closed")
+        }
+
         print("Noticing Claude")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("awake-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
