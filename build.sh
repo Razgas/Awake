@@ -5,6 +5,9 @@ cd "${0:A:h}"
 APP=build/Awake.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/Awake.icns "$APP/Contents/Resources/"
+# With only the Command Line Tools, SwiftUI's @State does not compile against the macOS 27 SDK. The macOS 15 SDK works and keeps the panel's look.
+SDKS=(/Library/Developer/CommandLineTools/SDKs/MacOSX15*.sdk(N))
+if (( $#SDKS )); then export SDKROOT=$SDKS[-1]; fi
 swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 Sources/*.swift -o "$APP/Contents/MacOS/Awake"
 cat > "$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -15,8 +18,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>Awake</string>
 <key>CFBundleIconFile</key><string>Awake</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.5</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>1.6</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 </dict></plist>

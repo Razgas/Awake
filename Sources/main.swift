@@ -34,8 +34,8 @@ let commandName = Notification.Name("local.awake.command")
         item.button?.title = time.map { " " + $0 } ?? ""
         item.button?.imagePosition = time == nil ? .imageOnly : .imageLeading
         item.button?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        // No tooltip: it kept popping up over other windows. A click opens the panel, which shows the state.
         item.button?.setAccessibilityLabel(on ? "Awake is on" : "Awake is off")
-        item.button?.toolTip = keeper.summary
     }
     private func command(_ c: String) {
         let w = c.split(separator: " ")
